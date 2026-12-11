@@ -1,0 +1,27 @@
+.delivery-thinking{position:relative;display:flex;align-items:center;gap:8px;max-width:470px;min-height:128px;margin:12px 0 20px;padding:10px 16px 24px 4px;border:1px solid #eee0da;border-radius:16px;background:#fcf8f2;overflow:hidden;box-sizing:border-box}
+.delivery-scene{flex:0 0 168px;overflow:hidden;align-self:center}
+.delivery-scene svg{display:block;width:100%;height:auto}
+.delivery-copy{min-width:0;color:#693346}
+.delivery-eyebrow{display:block;margin-bottom:7px;color:#917665;font-size:10px;font-weight:600;letter-spacing:.025em}
+.delivery-copy strong{display:flex;align-items:center;gap:5px;font-size:16px;line-height:1.5;letter-spacing:-.04em}
+.delivery-copy p{margin:6px 0 0;font-size:11px;line-height:1.7;color:#887367;word-break:keep-all}
+.delivery-controls{position:absolute;bottom:9px;right:13px;display:flex;align-items:center;gap:9px}
+.delivery-controls button{color:#876c64;background:transparent;border:0;cursor:pointer}
+.delivery-motion{display:grid;place-items:center;min-width:26px;min-height:26px;border-radius:50%}
+.delivery-motion:hover{background:#f0e5da}
+.delivery-cancel{padding:4px 2px;font-size:10px;text-decoration:underline;text-underline-offset:3px}
+.delivery-rider{animation:delivery-bounce .65s ease-in-out infinite alternate;transform-origin:120px 100px}
+.delivery-wheel{transform-box:fill-box;transform-origin:center;animation:delivery-spin .75s linear infinite}
+.delivery-road{animation:delivery-road .65s linear infinite}
+.delivery-scenery{animation:delivery-breeze 2.2s linear infinite}
+.delivery-dots{display:inline-flex;gap:3px;margin-top:7px}
+.delivery-dots i{width:3px;height:3px;border-radius:50%;background:#A15C70;animation:delivery-dot 1.2s ease-in-out infinite}
+.delivery-dots i:nth-child(2){animation-delay:.18s}.delivery-dots i:nth-child(3){animation-delay:.36s}
+.delivery-thinking.is-paused *{animation-play-state:paused!important}
+@keyframes delivery-bounce{from{transform:translateY(0) rotate(-.5deg)}to{transform:translateY(-2px) rotate(.5deg)}}
+@keyframes delivery-spin{to{transform:rotate(360deg)}}
+@keyframes delivery-road{to{transform:translateX(-60px)}}
+@keyframes delivery-breeze{0%{transform:translateX(14px);opacity:0}25%,65%{opacity:1}100%{transform:translateX(-24px);opacity:0}}
+@keyframes delivery-dot{0%,70%,100%{opacity:.35;transform:translateY(0)}35%{opacity:1;transform:translateY(-3px)}}
+@media(max-width:740px){.delivery-thinking{gap:0;padding:8px 12px 32px 0;min-height:128px}.delivery-scene{flex-basis:132px}.delivery-copy strong{font-size:15px}.delivery-copy p{font-size:10px}.delivery-eyebrow{font-size:9px}.delivery-controls{bottom:3px}.delivery-controls button{min-height:32px;min-width:32px}}
+@media(prefers-reduced-motion:reduce){.delivery-thinking *{animation:none!important}.delivery-motion{display:none}}

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import httpx
@@ -111,6 +112,11 @@ def test_realtime_voice_session_is_gated_and_uses_verified_lot_context(client, m
     assert 'PACK-260903-001' in session
     assert 'semantic_vad' in session and 'gpt-realtime-2.1' in session
     assert 'analyze_manufacturing_question' in session
+    config=json.loads(session)
+    assert config['audio']['input']['turn_detection']['interrupt_response'] is False
+    assert config['audio']['input']['turn_detection']['create_response'] is False
+    assert 'get_inventory_status' in {tool['name'] for tool in config['tools']}
+    assert 'get_table_records' not in {tool['name'] for tool in config['tools']}
     assert 'dashboard' not in session
     assert client.post('/api/realtime/session?lot_id=UNKNOWN', content='offer', headers=headers).status_code == 404
     assert client.post('/api/realtime/session', content='offer', headers={'Content-Type':'application/sdp','Authorization':'Bearer wrong'}).status_code == 401
@@ -207,3 +213,20 @@ def test_postgres_v2_workspace_and_reopen(monkeypatch):
                 assert c.execute('SELECT COUNT(*) FROM v2_work').fetchone()[0] == 1
         finally:
             admin.execute(sql.SQL('DROP DATABASE {}').format(sql.Identifier(name)))
+
+
+def test_realtime_direct_lookup_has_provenance_without_second_model(client, monkeypatch):
+    import json
+    monkeypatch.setenv('OPENAI_API_KEY','sk-test')
+    monkeypatch.setenv('COCKPIT_ACCESS_TOKEN','voice-code')
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Direct lookup must not initialize a second LLM')
+    monkeypatch.setattr('openai.OpenAI',forbidden)
+    response=client.post('/api/realtime/tool',json={'name':'get_inventory_status','arguments':{'item':'율무','shortage_only':False}},headers={'Authorization':'Bearer voice-code'})
+    assert response.status_code==200
+    result=json.loads(response.json()['output'])
+    assert result['status']=='ok' and result['data']
+    assert result['demo_data'] is True
+    assert '샘플' in result['source_notice']
+    assert result['retrieved_at']
+    assert 'result' not in result

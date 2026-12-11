@@ -51,3 +51,48 @@ def test_invalid_ai_response_not_silently_guided(repo):
         def with_options(self,**kw):self.responses=self;return self
         def create(self,**kw):return self
     with pytest.raises(ValueError):build_studio(repo,StudioRequest(mode='ideas'),Fake(),'fake')
+
+@pytest.mark.parametrize('mode',['detective','ideas','journey','briefing'])
+def test_ai_research_for_every_mode(repo,mode):
+    import json
+    class Fake:
+        def with_options(self,**kw):self.responses=self;return self
+        def create(self,**kw):
+            self.request=kw
+            self.output_text=json.dumps({
+                'summary':'입력한 연구 주제의 요약입니다.',
+                'speech':'확인된 샘플 기록을 정리했습니다.',
+                'cards':[
+                    {'kind':'creative' if mode=='ideas' else 'action','title':f'제안 {i}','text':'검토할 내용입니다.','evidence_ids':[]}
+                    for i in range(3)
+                ],
+            })
+            return self
+    fake=Fake()
+    result=build_studio(repo,StudioRequest(mode=mode,lot_id='PACK-260903-001',prompt='특별히 확인할 질문',use_ai=True),fake,'test-model')
+    assert result['generation']=='ai'
+    assert result['summary']=='입력한 연구 주제의 요약입니다.'
+    sent=json.loads(fake.request['input'])
+    assert sent['request']['prompt']=='특별히 확인할 질문'
+    assert sent['evidence']==result['evidence']
+    assert fake.request['model']=='test-model'
+    if mode in ('detective','journey','briefing'):
+        assert any(c['kind']=='fact' for c in result['cards'])
+
+def test_ai_rejects_unlinked_evidence(repo):
+    import json
+    class Fake:
+        def with_options(self,**kw):self.responses=self;return self
+        def create(self,**kw):
+            self.output_text=json.dumps({'summary':'요약','speech':'요약','cards':[
+                {'kind':'analysis','title':'분석','text':'설명','evidence_ids':['E999999']},
+                {'kind':'action','title':'확인','text':'확인','evidence_ids':[]}]})
+            return self
+    with pytest.raises(ValueError,match='원본 근거'):
+        build_studio(repo,StudioRequest(mode='briefing',use_ai=True),Fake(),'test-model')
+
+@pytest.mark.parametrize('mode',['detective','ideas','journey','briefing'])
+def test_all_ai_modes_require_credentials(repo,monkeypatch,mode):
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    with TestClient(create_app(repo)) as client:
+        assert client.post('/api/v3/studio',json={'mode':mode,'lot_id':'PACK-260903-001','use_ai':True}).status_code!=200

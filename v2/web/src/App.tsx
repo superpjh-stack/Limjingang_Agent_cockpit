@@ -29,10 +29,17 @@ function Modal({title, onClose, children}:{title:string; onClose:()=>void; child
   }}><header><h2>{title}</h2><button className="icon-button" aria-label="닫기" onClick={onClose}><X size={19}/></button></header><div className="modal-body">{children}</div></dialog>;
 }
 
+const MOBILE_QUERY='(max-width: 740px), (max-width: 1000px) and (pointer: coarse)';
+
 const cleanDocumentName = (filename:string) => filename.replace(/^IMJ-KB-\d+_/, '').replace(/\.md$/, '').replaceAll('_', ' ');
 
 export default function App() {
+  const [mobile,setMobile]=useState(()=>matchMedia(MOBILE_QUERY).matches);
+  const [viewportHeight,setViewportHeight]=useState(()=>window.visualViewport?.height??window.innerHeight);
+  useEffect(()=>{const query=matchMedia(MOBILE_QUERY);const change=()=>setMobile(query.matches);query.addEventListener('change',change);return()=>query.removeEventListener('change',change)},[]);
+  useEffect(()=>{if(!mobile)return;const resize=()=>setViewportHeight(window.visualViewport?.height??window.innerHeight);resize();window.visualViewport?.addEventListener('resize',resize);window.addEventListener('resize',resize);return()=>{window.visualViewport?.removeEventListener('resize',resize);window.removeEventListener('resize',resize)}},[mobile]);
   const [reportOpen,setReportOpen]=useState(false);
+  const [researchContext,setResearchContext]=useState('');
   const [view,setView]=useState<'studio'|'chat'>('studio');
   const assistant = useRef<AssistantHandle>(null);
   const [data, setData] = useState<Workspace|null>(null);
@@ -81,6 +88,8 @@ export default function App() {
   }, [sidePanel]);
   useEffect(() => { sessionStorage.setItem('imj_question_history', JSON.stringify(history)); }, [history]);
 
+  useEffect(()=>{if(mobile){setSidePanel(null);setReportOpen(false);setSelectedDocument(null);setSelectedRecord(null)}},[mobile]);
+
   const recommendations = useMemo(() => data?.questions[recommendationTab]?.slice(0, 10) ?? [], [data, recommendationTab]);
   const filteredDocuments = documents.filter(document => `${document.title ?? ''} ${document.filename} ${document.content}`.toLowerCase().includes(search.toLowerCase()));
   const activeTable = data?.tables.find(table => table.table === selectedTable);
@@ -90,7 +99,7 @@ export default function App() {
   if (loading) return <div className="state-page"><LoaderCircle className="spin"/><h1>임진강김치 제조 기록을 준비하고 있습니다.</h1></div>;
   if (error || !data) return <div className="state-page" role="alert"><CircleAlert/><h1>기록을 불러오지 못했습니다.</h1><p>{error}</p><button className="primary-button" onClick={load}>다시 연결</button></div>;
 
-  return <div className="imj-app">
+  return <div className={`imj-app${mobile?' mobile-chat-only':''}`} style={mobile?{height:viewportHeight}:undefined}>
     <header className="app-header">
       <div className="brand"><span className="brand-mark"><span className="brand-seal" aria-hidden="true">임</span></span><div><strong>임진강김치 에이전트 V3</strong><small>LOT · 발효 · 품질 · 출하</small></div></div>
       <div className="record-status"><span>{data.meta.demo_data ? '샘플 기록 기준' : '기록 기준일'}</span><strong>{data.meta.as_of}</strong></div>
@@ -105,7 +114,7 @@ export default function App() {
         <section className="history-section"><h3><History size={17}/>최근 질문 <span>{history.length}</span></h3>{history.length ? <div className="history-list">{history.map((question, index) => <button key={`${question}-${index}`} onClick={() => ask(question)}><span>{question}</span><ChevronRight size={15}/></button>)}</div> : <p className="empty-note">이 세션에서 질문하면 여기에 쌓입니다.</p>}</section>
         <section className="recommend-section"><h3><Sparkles size={17}/>추천 질문</h3><div className="recommend-tabs" role="tablist" aria-label="질문 예시 분류">{(['데이터 대시보드','지식베이스','복합질문'] as RecommendationTab[]).map(tab=><button key={tab} role="tab" aria-selected={recommendationTab===tab} className={recommendationTab===tab?'active':''} onClick={()=>setRecommendationTab(tab)}>{tab}</button>)}</div><ol>{recommendations.map((question, index) => <li key={question}><button onClick={() => ask(question)}><span>{String(index + 1).padStart(2, '0')}</span>{question}</button></li>)}</ol></section>
       </aside>
-      <main className="conversation-panel"><nav className="view-switch" aria-label="작업 화면"><button className={view==='studio'?'active':''} onClick={()=>setView('studio')}>김치연구소</button><button className={view==='chat'?'active':''} onClick={()=>setView('chat')}>업무 대화</button></nav><div className="workspace-view" hidden={view!=='studio'}><KimchiStudio data={data} token={token} active={view==='studio'} onSettings={()=>{setTokenDraft(token);setSettings(true)}} onAsk={ask}/></div><div className="workspace-view" hidden={view!=='chat'}><Assistant active={view==='chat'} ref={assistant} data={data} token={token} user={null} lot={contextLot} onLot={setContextLot} onSettings={() => { setTokenDraft(token); setSettings(true); }} onSave={() => setSettings(true)} work={null} open={false} onClose={() => {}} onQuestion={rememberQuestion}/></div></main>
+      <main className="conversation-panel"><nav className="view-switch" aria-label="작업 화면"><button className={view==='studio'?'active':''} onClick={()=>setView('studio')}>김치연구소</button><button className={view==='chat'?'active':''} onClick={()=>setView('chat')}>업무 대화</button></nav><div className="workspace-view" hidden={mobile||view!=='studio'}><KimchiStudio onResearch={setResearchContext} data={data} token={token} active={!mobile&&view==='studio'} onSettings={()=>{setTokenDraft(token);setSettings(true)}} onAsk={ask}/></div><div className="workspace-view" hidden={!mobile&&view!=='chat'}><Assistant compact={mobile} researchContext={researchContext} onClearContext={()=>setResearchContext('')} active={mobile||view==='chat'} ref={assistant} data={data} token={token} user={null} lot={contextLot} onLot={setContextLot} onSettings={() => { setTokenDraft(token); setSettings(true); }} onSave={() => setSettings(true)} work={null} open={false} onClose={() => {}} onQuestion={rememberQuestion}/></div></main>
 
       <aside className={`library-panel ${sidePanel === 'library' ? 'mobile-open' : ''}`}>
         <div className="side-heading"><div><span>연결된 자료</span><h2>지식베이스 · DB</h2></div><button className="icon-button mobile-close" aria-label="자료 패널 닫기" onClick={() => setSidePanel(null)}><X size={18}/></button></div>

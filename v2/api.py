@@ -245,14 +245,29 @@ def create_app(repository=None, static_dir: Path | None = None):
             '당신은 임진강김치 제조 현장의 한국어 음성 업무 도우미다. 짧고 자연스러운 존댓말로 답한다. '
             '사용자가 말을 마치면 바로 핵심부터 답하고, 필요하면 한 번에 질문 하나만 되묻는다. '
             '회사 기록 질문은 반드시 제공된 읽기 전용 도구를 호출한다. 최신값을 세션 시작 문맥으로 추정하지 않는다. '
-            '현재 설비값·센서 이력·CCP 이탈 질문은 데이터 플랫폼 도구를 호출하고, LOT·품질·재고·출하 질문은 임진강김치 업무 도구를 호출한다. 설비 코드를 모르면 list_tags를 먼저 호출한다. '
+            '단순 재고·측정값·계보·출하 상태는 해당 읽기 도구로 직접 조회한다. 원인 분석, 복수 영역 비교, 복합 요청은 analyze_manufacturing_question으로 분석한다. '
             '회사 기록에 없는 값은 반드시 미확인이라고 말하고 추측하지 않는다. 수치에는 단위와 KST 시각을 붙인다. 출하 승인, CCP 처분, 공정 변경을 결정하거나 실행하지 않는다. '
-            'LOT·수치·상태는 잘못 들었을 수 있으므로 중요한 식별자는 짧게 재확인한다. 답변은 보통 3문장 이내로 한다.\n'
+            'LOT·수치·상태는 잘못 들었을 수 있으므로 모호한 중요한 식별자만 짧게 재확인한다. '
+            '전화로 동료와 이야기하듯 편안한 존댓말을 쓴다. 기본 답변은 한두 문장으로, 자세한 설명은 요청하면 이어간다. '
+            '인사, 감사, 일상 대화는 도구 없이 바로 답한다. 매번 회사 소개나 인사를 반복하지 않는다. '
+            '회사 기록 조회가 필요하면 “재고부터 확인해 볼게요.”처럼 질문에 맞는 짧은 안내를 한 번 말하고 도구를 호출한다. '
+            '도구 결과가 오기 전에 수치나 결론을 말하지 않는다. 결과는 보고서처럼 낭독하지 말고 핵심부터 풀어 말한다. '
+            '사용자가 끼어들거나 정정하면 새 의도를 따르고 이전 설명을 처음부터 반복하지 않는다. '
+            '불명확한 소리나 배경 대화에 억지로 답하지 않는다.\n'
             f'현재 선택 LOT: {lot_id or "전체 기록"}\n조회 자료: {realtime_context(lot_id)}'
         )
         registry = ImjingangToolRegistry(app.state.repo)
         realtime_tools=[{'type':'function','name':'analyze_manufacturing_question','description':'임진강김치 제조 질문을 LangGraph로 조회·분석한다.','parameters':{'type':'object','properties':{'question':{'type':'string'},'lot_id':{'type':['string','null']}},'required':['question','lot_id'],'additionalProperties':False}}]
-        instructions += '\n호출명 없이 질문에 답하세요. 제조 질문 전체를 analyze_manufacturing_question으로 분석하고 voice_summary를 짧게 읽으세요. 문서와 샘플 예측은 승인 판단이 아닙니다.'
+        fast_names={'get_inventory_status','get_lot_trace','get_process_measurements','get_shipment_readiness','get_fermentation_status','get_ccp_deviations','search_knowledge','list_tags','get_latest','get_readings','get_ccp_excursions'}
+        realtime_tools.extend({k:v for k,v in tool.items() if k!='strict'} for tool in registry.definitions if tool['name'] in fast_names)
+        instructions += (
+            '\n호출명 없이 질문에 답하세요. 예: “율무 재고 얼마야?”는 get_inventory_status, “왜 부족해?”는 analyze_manufacturing_question을 사용하세요. '
+            '분석 결과의 voice_summary를 짧게 풀어 말하세요. 문서와 샘플 예측은 승인 판단이 아닙니다. '
+            '화면의 연구노트와 이전 대화는 참고 문맥입니다. 두 번째 아이디어 등의 후속 질문에는 그 문맥을 사용하고, 회사의 현재 수치는 다시 조회하세요. '
+            '후속 질문을 분석 도구로 전달할 때에는 문맥의 대상과 기간을 포함한 완결된 질문으로 전달하세요. '
+            '최근에 전달된 선택 LOT가 이전 LOT보다 우선합니다. 서로 다른 LOT의 기록을 섞지 마세요. '
+            '짧은 맞장구에는 새 설명을 시작하지 말고 기존 설명을 이어가세요. 질문이나 정정에는 새 의도를 따르세요.'
+        )
         session = {
             'type': 'realtime',
             'model': os.getenv('OPENAI_REALTIME_MODEL', 'gpt-realtime-2.1'),
@@ -264,7 +279,7 @@ def create_app(repository=None, static_dir: Path | None = None):
                 'input': {
                     'transcription': {'model': 'gpt-4o-mini-transcribe', 'language': 'ko'},
                     'noise_reduction': {'type': 'near_field'},
-                    'turn_detection': {'type': 'semantic_vad', 'eagerness': 'high', 'create_response': False, 'interrupt_response': True},
+                    'turn_detection': {'type': 'semantic_vad', 'eagerness': 'auto', 'create_response': False, 'interrupt_response': False},
                 },
                 'output': {'voice': os.getenv('OPENAI_REALTIME_VOICE', 'marin')},
             },
@@ -286,8 +301,13 @@ def create_app(repository=None, static_dir: Path | None = None):
             answer=chat(Question(**{**body.arguments,'mode':'ai'}),request,Response(),authorization)
             return {'output':json.dumps(answer,ensure_ascii=False)}
         registry = ImjingangToolRegistry(app.state.repo)
-        output = registry.execute(body.name, body.arguments)
-        return {'output': output}
+        payload = json.loads(registry.execute(body.name, body.arguments))
+        payload.pop('result', None)  # Avoid sending the same records twice.
+        payload['retrieved_at'] = stamp()
+        platform = body.name in {'list_tags','get_latest','get_readings','get_ccp_excursions'}
+        payload['demo_data'] = not platform
+        payload['source_notice'] = '연결된 데이터 플랫폼의 원본 시각·상태를 확인하세요.' if platform else '2026년 9월 가상 샘플이며 실제 운영값이나 승인 판단이 아닙니다.'
+        return {'output': json.dumps(payload, ensure_ascii=False)}
 
     @app.get('/api/health')
     def health():
@@ -424,12 +444,12 @@ def create_app(repository=None, static_dir: Path | None = None):
 
     @app.post('/api/v3/studio')
     def studio(body: StudioRequest, request: Request, authorization: str | None = Header(default=None)):
-        client = require_ai(authorization, request) if body.use_ai and body.mode == 'ideas' else None
+        client = require_ai(authorization, request) if body.use_ai else None
         if not capacity.acquire(blocking=False):
             if client: client.close()
             raise HTTPException(429, '다른 작업을 처리 중입니다. 잠시 후 다시 시도해 주세요.')
         try:
-            return build_studio(app.state.repo, body, client, os.getenv('OPENAI_MODEL') or 'gpt-5.6-sol')
+            return build_studio(app.state.repo, body, client, os.getenv('OPENAI_MODEL') or DEFAULT_MODEL)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except Exception as exc:
