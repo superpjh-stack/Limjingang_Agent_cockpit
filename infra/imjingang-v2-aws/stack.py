@@ -21,6 +21,7 @@ class ImjingangV2WebStack(cdk.Stack):
         super().__init__(scope, construct_id, **kwargs)
 
         image_tag = cdk.CfnParameter(self, "WebImageTag", type="String", default="v2-realtime-f4e92a7")
+        public_origins = cdk.CfnParameter(self, "PublicOrigins", type="String", default="", description="Comma-separated HTTPS origins allowed to call the web API")
         secret_name = cdk.CfnParameter(self, "SecretName", type="String", default="imjingang-v2/openai")
         desired_count = cdk.CfnParameter(self, "DesiredCount", type="Number", default=0, min_value=0, max_value=2)
 
@@ -71,6 +72,7 @@ class ImjingangV2WebStack(cdk.Stack):
                     "COCKPIT_ACCESS_TOKEN": ecs.Secret.from_secrets_manager(secret, "COCKPIT_ACCESS_TOKEN"),
                 },
                 environment={
+                    "IMJINGANG_PUBLIC_ORIGINS": public_origins.value_as_string,
                     "OPENAI_MODEL": "gpt-4.1-mini",
                     "OPENAI_REALTIME_MODEL": "gpt-realtime-2.1",
                     "OPENAI_REALTIME_VOICE": "marin",
